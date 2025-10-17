@@ -10,9 +10,9 @@ import (
 // TestUser_GetFullName tests the User.GetFullName method.
 func TestUser_GetFullName(t *testing.T) {
 	tests := []struct {
-		name      string
-		user      entity.User
-		expected  string
+		name     string
+		user     entity.User
+		expected string
 	}{
 		{
 			name: "valid full name",
@@ -423,9 +423,9 @@ func TestTransferCreateRequest_IsValid(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			valid, err := tt.request.IsValid()
-			
+
 			testutils.AssertEqual(t, tt.expectValid, valid)
-			
+
 			if tt.expectError {
 				testutils.AssertError(t, err)
 			} else {

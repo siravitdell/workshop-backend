@@ -61,7 +61,7 @@ func (td *TestDatabase) Close() error {
 func (td *TestDatabase) Clean() error {
 	// Delete data in correct order to avoid foreign key constraints
 	tables := []string{"point_ledger", "transfers", "users"}
-	
+
 	for _, table := range tables {
 		if err := td.DB.Exec(fmt.Sprintf("DELETE FROM %s", table)).Error; err != nil {
 			return fmt.Errorf("failed to clean table %s: %w", table, err)
@@ -71,7 +71,7 @@ func (td *TestDatabase) Clean() error {
 			// Ignore error if sqlite_sequence doesn't exist
 		}
 	}
-	
+
 	return nil
 }
 
@@ -82,32 +82,32 @@ func (td *TestDatabase) SeedUsers() ([]*entity.User, error) {
 		{
 			FirstName:       "John",
 			LastName:        "Doe",
-			Phone:          "+66812345678",
-			Email:          "john.doe@example.com",
-			MembershipDate: time.Now().AddDate(0, -6, 0),
+			Phone:           "+66812345678",
+			Email:           "john.doe@example.com",
+			MembershipDate:  time.Now().AddDate(0, -6, 0),
 			MembershipLevel: "GOLD",
-			Points:         1000,
-			MemberID:       "MEMBER001",
+			Points:          1000,
+			MemberID:        "MEMBER001",
 		},
 		{
 			FirstName:       "Jane",
 			LastName:        "Smith",
-			Phone:          "+66812345679",
-			Email:          "jane.smith@example.com", 
-			MembershipDate: time.Now().AddDate(0, -3, 0),
+			Phone:           "+66812345679",
+			Email:           "jane.smith@example.com",
+			MembershipDate:  time.Now().AddDate(0, -3, 0),
 			MembershipLevel: "SILVER",
-			Points:         500,
-			MemberID:       "MEMBER002",
+			Points:          500,
+			MemberID:        "MEMBER002",
 		},
 		{
 			FirstName:       "Bob",
 			LastName:        "Johnson",
-			Phone:          "+66812345680",
-			Email:          "bob.johnson@example.com",
-			MembershipDate: time.Now().AddDate(0, -12, 0),
+			Phone:           "+66812345680",
+			Email:           "bob.johnson@example.com",
+			MembershipDate:  time.Now().AddDate(0, -12, 0),
 			MembershipLevel: "PLATINUM",
-			Points:         2000,
-			MemberID:       "MEMBER003",
+			Points:          2000,
+			MemberID:        "MEMBER003",
 		},
 	}
 
