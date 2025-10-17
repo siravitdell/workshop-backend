@@ -1,0 +1,360 @@
+# KBTG Backend API Docker Compose Configuration
+# This file provides a complete development and production environment
+# following KBTG containerization standards
+
+version: '3.8'
+
+# ==============================================================================
+# Services Configuration
+# ==============================================================================
+
+services:
+  # Backend API Service
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        BUILD_TIME: ${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+        GIT_COMMIT: ${GIT_COMMIT:-$(git rev-parse --short HEAD)}
+    
+    image: kbtg-backend:${VERSION:-latest}
+    
+    container_name: kbtg-backend-api
+    
+    ports:
+      - "${API_PORT:-3000}:3000"
+    
+    environment:
+      # Application Configuration
+      - PORT=3000
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - LOG_LEVEL=${LOG_LEVEL:-debug}
+      
+      # Database Configuration
+      - DB_PATH=/app/data/users.db
+      
+      # Security Configuration (use secrets in production)
+      - JWT_SECRET=${JWT_SECRET:-dev-secret-key}
+      - API_KEY=${API_KEY:-dev-api-key}
+      
+      # External Services
+      - REDIS_URL=redis://redis:6379
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=${POSTGRES_DB:-kbtg_backend}
+      - DB_USER=${POSTGRES_USER:-kbtg}
+      - DB_PASSWORD=${POSTGRES_PASSWORD:-password}
+    
+    volumes:
+      # Persistent data storage
+      - api_data:/app/data
+      - api_logs:/app/logs
+      
+      # Development: mount source code for hot reload
+      - .:/app:ro
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    
+    restart: unless-stopped
+    
+    # Resource limits for production
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    
+    # Networks
+    networks:
+      - kbtg-network
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # PostgreSQL Database (for production)
+  postgres:
+    image: postgres:15-alpine
+    
+    container_name: kbtg-backend-postgres
+    
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kbtg_backend}
+      POSTGRES_USER: ${POSTGRES_USER:-kbtg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    
+    restart: unless-stopped
+    
+    # Health check
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kbtg} -d ${POSTGRES_DB:-kbtg_backend}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1'
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+    
+    networks:
+      - kbtg-network
+    
+    # Security: non-root user
+    user: postgres
+
+  # Redis Cache Service
+  redis:
+    image: redis:7-alpine
+    
+    container_name: kbtg-backend-redis
+    
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    
+    volumes:
+      - redis_data:/data
+      - ./config/redis.conf:/etc/redis/redis.conf:ro
+    
+    restart: unless-stopped
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+        reservations:
+          memory: 128M
+          cpus: '0.1'
+    
+    networks:
+      - kbtg-network
+
+  # Nginx Reverse Proxy (for production)
+  nginx:
+    image: nginx:alpine
+    
+    container_name: kbtg-backend-nginx
+    
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - nginx_logs:/var/log/nginx
+    
+    depends_on:
+      - api
+    
+    restart: unless-stopped
+    
+    networks:
+      - kbtg-network
+    
+    profiles:
+      - production
+
+  # Database Administration (for development)
+  adminer:
+    image: adminer:latest
+    
+    container_name: kbtg-backend-adminer
+    
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+      ADMINER_DESIGN: pepa-linha
+    
+    depends_on:
+      - postgres
+    
+    restart: unless-stopped
+    
+    networks:
+      - kbtg-network
+    
+    profiles:
+      - development
+
+  # Monitoring with Prometheus (for production)
+  prometheus:
+    image: prom/prometheus:latest
+    
+    container_name: kbtg-backend-prometheus
+    
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    
+    restart: unless-stopped
+    
+    networks:
+      - kbtg-network
+    
+    profiles:
+      - monitoring
+
+  # Grafana Dashboard (for production)
+  grafana:
+    image: grafana/grafana:latest
+    
+    container_name: kbtg-backend-grafana
+    
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_INSTALL_PLUGINS: grafana-clock-panel,grafana-simple-json-datasource
+    
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./config/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./config/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    
+    depends_on:
+      - prometheus
+    
+    restart: unless-stopped
+    
+    networks:
+      - kbtg-network
+    
+    profiles:
+      - monitoring
+
+# ==============================================================================
+# Networks Configuration
+# ==============================================================================
+
+networks:
+  kbtg-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# ==============================================================================
+# Volumes Configuration
+# ==============================================================================
+
+volumes:
+  # Application data
+  api_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./data
+  
+  api_logs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./logs
+  
+  # Database data
+  postgres_data:
+    driver: local
+  
+  redis_data:
+    driver: local
+  
+  # Monitoring data
+  prometheus_data:
+    driver: local
+  
+  grafana_data:
+    driver: local
+  
+  # Nginx logs
+  nginx_logs:
+    driver: local
+
+# ==============================================================================
+# Configuration Examples
+# ==============================================================================
+
+# Development usage:
+# docker-compose up -d
+# docker-compose --profile development up -d
+
+# Production usage:
+# docker-compose --profile production up -d
+
+# With monitoring:
+# docker-compose --profile production --profile monitoring up -d
+
+# View logs:
+# docker-compose logs -f api
+
+# Scale API service:
+# docker-compose up -d --scale api=3
+
+# Stop services:
+# docker-compose down
+
+# Clean up everything:
+# docker-compose down -v --remove-orphans
